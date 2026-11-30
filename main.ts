@@ -2,29 +2,30 @@
 // repository root). Reads /input/<id>/cube.txt (54-letter Kociemba facelet string) and
 // writes /output/<id>/solution.txt (space-separated half-turn-metric moves).
 //
-// Method: Kociemba's two-phase algorithm (twophase.mjs: twist/flip/slice coordinates
-// into the subgroup <U,D,R2,F2,L2,B2>, then corner/edge/slice permutations with BFS
-// pruning tables) searched from 48 views of each cube: the 24 whole-cube rotations
-// of the cube and of its inverse (views.mjs). The fixed node budget (50M nodes per
-// cube) is spent in two rounds: a short first round over every view, then the rest
-// over the 16 views that gave the shortest first-round solutions; each search keeps
-// looking for shorter solutions until its slice is spent, and the shortest solution
-// over all views wins. Work is budgeted by search nodes, never by the clock, so two
-// runs on the same set write byte-identical outputs. The cubie model and two-phase
-// tables derive from cubejs 1.3.2 (MIT, NOTICE).
+// Method: Kociemba's two-phase algorithm (twophase.mjs) searched from 48 views of
+// each cube (24 rotations of the cube and of its inverse, views.mjs) with a fixed
+// node budget, then an ordered-search improvement pass: for cubes whose best
+// solution is at least 18 moves, six representative views (one per axis alignment
+// of the phase-1 subgroup, for the cube and its inverse) are searched with moves
+// tried in increasing heuristic distance (solveOrdered), targeting one move
+// shorter than the current best. Work is budgeted by search nodes, never by the
+// clock, so two runs write byte-identical outputs. Cubie model and tables derive
+// from cubejs 1.3.2 (MIT, NOTICE).
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Cube, moveName } from './cube.mjs';
-import { initTables, solve } from './twophase.mjs';
+import { initTables, solve, solveOrdered } from './twophase.mjs';
 import { ROTATIONS, conjugate, invertCube, invertMoves, simplifyMoves } from './views.mjs';
 
 process.umask(0o022);
 
 const I = process.env.MAKEFUN_INPUT_DIR ?? '/input';
 const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const NODES_PER_CUBE = 50000000;
+const NODES_PER_CUBE = 15000000;
 const ROUND1_NODES = 250000;
 const ROUND2_VIEWS = 16;
+const ORDERED_NODES = 750000;
+const REP_VIEWS = [0, 1, 8, 9, 16, 17];
 
 function buildViews(cube) {
   const views = [];
@@ -69,10 +70,30 @@ function solveCube(cube) {
     if (best && best.length === 0) break;
   }
   if (!best) {
-    // No view found a solution inside its slice (not expected for valid cubes):
-    // fall back to the first solution of the cube itself, unbounded.
     const r = solve(cube, { maxLength: 22, first: true });
     best = r.moves ?? [];
+  }
+  // Ordered improvement pass for longer solutions.
+  if (best && best.length >= 18) {
+    for (const vi of REP_VIEWS) {
+      if (best.length < 18) break;
+      const v = views[vi];
+      const r = solveOrdered(v.cube, { maxLength: best.length - 1, nodes: ORDERED_NODES, first: true });
+      if (r.moves) {
+        const mapped = simplifyMoves(v.map(r.moves));
+        if (mapped.length < best.length) {
+          best = mapped;
+          // Try once more on the same view for another move shorter.
+          if (best.length >= 18) {
+            const r2 = solveOrdered(v.cube, { maxLength: best.length - 1, nodes: ORDERED_NODES, first: true });
+            if (r2.moves) {
+              const mapped2 = simplifyMoves(v.map(r2.moves));
+              if (mapped2.length < best.length) best = mapped2;
+            }
+          }
+        }
+      }
+    }
   }
   return best;
 }

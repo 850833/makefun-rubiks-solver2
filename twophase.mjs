@@ -389,3 +389,93 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
   for (let d1 = 0; d1 < bestLen && !stop; d1++) phase1(0, d1, flip0, twist0, slice0, 6);
   return { moves: best, nodes: Math.min(spent, nodes) };
 }
+
+// Ordered variant: phase1/phase2 moves tried in increasing heuristic distance
+// (dist1/dist2 of the child), bucketed by distance with preallocated scratch.
+// Finds short solutions that the plain order misses within a small node budget.
+const S_MOVE=new Int8Array(64*18), S_DIST=new Int8Array(64*18), S_A=new Int32Array(64*18), S_B=new Int32Array(64*18), S_C=new Int32Array(64*18), S_D=new Int32Array(64*18);
+export function solveOrdered(cube, { maxLength = 22, nodes = Infinity, first = false } = {}) {
+  initTables();
+  const flip0 = COORD.flip.get(cube);
+  const twist0 = COORD.twist.get(cube);
+  const frtobr0 = COORD.FRtoBR.get(cube);
+  const slice0 = (frtobr0 / 24) | 0;
+  const parity0 = cornerParity(cube);
+  const urftodlf0 = COORD.URFtoDLF.get(cube);
+  const urtoul0 = COORD.URtoUL.get(cube);
+  const ubtodf0 = COORD.UBtoDF.get(cube);
+  const path = new Int8Array(64);
+  let best = null;
+  let bestLen = maxLength + 1;
+  let spent = 0;
+  let stop = false;
+  const dist1 = (flip, twist, slice) => Math.max(T.sliceFlip[N_SLICE1 * flip + slice], T.sliceTwist[N_SLICE1 * twist + slice]);
+  const dist2 = (urtodf, urftodlf, frtobr, parity) =>
+    Math.max(T.sliceURtoDFParity[(N_SLICE2 * urtodf + frtobr) * 2 + parity], T.sliceURFtoDLFParity[(N_SLICE2 * urftodlf + frtobr) * 2 + parity]);
+  function phase2(depth, togo, urtodf, urftodlf, frtobr, parity, last) {
+    if (++spent > nodes) { stop = true; return false; }
+    if (togo === 0) return dist2(urtodf, urftodlf, frtobr, parity) === 0;
+    if (dist2(urtodf, urftodlf, frtobr, parity) > togo) return false;
+    const next = NEXT2[last];
+    const base=depth*18; const n=next.length;
+    for (let k = 0; k < n; k++) {
+      const m = next[k];
+      const nu=T.URtoDF[urtodf * 18 + m], nc=T.URFtoDLF[urftodlf * 18 + m], nf=T.FRtoBR[frtobr * 18 + m], np=PARITY_MOVE[parity][m];
+      S_MOVE[base+k]=m; S_A[base+k]=nu; S_B[base+k]=nc; S_C[base+k]=nf; S_D[base+k]=np;
+      S_DIST[base+k]=dist2(nu,nc,nf,np);
+    }
+    for (let d=0; d<togo; d++) {
+      for (let k=0;k<n;k++) {
+        if (S_DIST[base+k]!==d) continue;
+        const m=S_MOVE[base+k];
+        path[depth]=m;
+        if (phase2(depth+1, togo-1, S_A[base+k], S_B[base+k], S_C[base+k], S_D[base+k], (m/3)|0)) return true;
+        if (stop) return false;
+      }
+    }
+    return false;
+  }
+  function startPhase2(d1) {
+    let urftodlf = urftodlf0; let frtobr = frtobr0; let parity = parity0; let urtoul = urtoul0; let ubtodf = ubtodf0;
+    for (let i = 0; i < d1; i++) {
+      const m = path[i];
+      urftodlf = T.URFtoDLF[urftodlf * 18 + m]; frtobr = T.FRtoBR[frtobr * 18 + m]; parity = PARITY_MOVE[parity][m]; urtoul = T.URtoUL[urtoul * 18 + m]; ubtodf = T.UBtoDF[ubtodf * 18 + m];
+    }
+    const urtodf = T.merge[urtoul * 336 + ubtodf];
+    const last = d1 === 0 ? 6 : (path[d1 - 1] / 3) | 0;
+    const d2min = dist2(urtodf, urftodlf, frtobr, parity);
+    for (let d2 = d2min; d1 + d2 < bestLen; d2++) {
+      if (phase2(d1, d2, urtodf, urftodlf, frtobr, parity, last)) {
+        best = Array.from(path.subarray(0, d1 + d2)); bestLen = d1 + d2; if (first) stop = true; return;
+      }
+      if (stop) return;
+    }
+  }
+  function phase1(depth, togo, flip, twist, slice, last) {
+    if (++spent > nodes) { stop = true; return; }
+    if (togo === 0) {
+      if (dist1(flip, twist, slice) === 0 && (depth === 0 || !IN_MOVES2[path[depth - 1]])) startPhase2(depth);
+      return;
+    }
+    if (dist1(flip, twist, slice) > togo) return;
+    const next = NEXT1[last];
+    const base=depth*18; const n=next.length;
+    for (let k = 0; k < n; k++) {
+      const m = next[k];
+      const nf=T.flip[flip * 18 + m], nt=T.twist[twist * 18 + m], ns=(T.FRtoBR[slice * 24 * 18 + m] / 24) | 0;
+      S_MOVE[base+k]=m; S_A[base+k]=nf; S_B[base+k]=nt; S_C[base+k]=ns;
+      S_DIST[base+k]=dist1(nf,nt,ns);
+    }
+    for (let d=0; d<togo; d++) {
+      for (let k=0;k<n;k++) {
+        if (S_DIST[base+k]!==d) continue;
+        const m=S_MOVE[base+k];
+        path[depth]=m;
+        phase1(depth+1, togo-1, S_A[base+k], S_B[base+k], S_C[base+k], (m/3)|0);
+        if (stop) return;
+      }
+    }
+  }
+  for (let d1 = 0; d1 < bestLen && !stop; d1++) phase1(0, d1, flip0, twist0, slice0, 6);
+  return { moves: best, nodes: Math.min(spent, nodes) };
+}
