@@ -24,8 +24,10 @@ const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const NODES_PER_CUBE = 15000000;
 const ROUND1_NODES = 250000;
 const ROUND2_VIEWS = 16;
-const ORDERED_NODES = 750000;
+const ORDERED_NODES = 2000000;
+const ORDERED_TOTAL_NODES = 50000000;
 const REP_VIEWS = [0, 1, 8, 9, 16, 17];
+let orderedSpent = 0;
 
 function buildViews(cube) {
   const views = [];
@@ -77,21 +79,14 @@ function solveCube(cube) {
   if (best && best.length >= 18) {
     for (const vi of REP_VIEWS) {
       if (best.length < 18) break;
+      const budget = Math.min(ORDERED_NODES, ORDERED_TOTAL_NODES - orderedSpent);
+      if (budget <= 0) break;
       const v = views[vi];
-      const r = solveOrdered(v.cube, { maxLength: best.length - 1, nodes: ORDERED_NODES, first: true });
+      const r = solveOrdered(v.cube, { maxLength: best.length - 1, nodes: budget, first: true });
+      orderedSpent += r.nodes;
       if (r.moves) {
         const mapped = simplifyMoves(v.map(r.moves));
-        if (mapped.length < best.length) {
-          best = mapped;
-          // Try once more on the same view for another move shorter.
-          if (best.length >= 18) {
-            const r2 = solveOrdered(v.cube, { maxLength: best.length - 1, nodes: ORDERED_NODES, first: true });
-            if (r2.moves) {
-              const mapped2 = simplifyMoves(v.map(r2.moves));
-              if (mapped2.length < best.length) best = mapped2;
-            }
-          }
-        }
+        if (mapped.length < best.length) best = mapped;
       }
     }
   }

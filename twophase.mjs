@@ -393,7 +393,7 @@ export function solve(cube, { maxLength = 22, nodes = Infinity, first = false } 
 // Ordered variant: phase1/phase2 moves tried in increasing heuristic distance
 // (dist1/dist2 of the child), bucketed by distance with preallocated scratch.
 // Finds short solutions that the plain order misses within a small node budget.
-const S_MOVE=new Int8Array(64*18), S_DIST=new Int8Array(64*18), S_A=new Int32Array(64*18), S_B=new Int32Array(64*18), S_C=new Int32Array(64*18), S_D=new Int32Array(64*18);
+const S_MOVE=new Int8Array(64*18), S_DIST=new Int8Array(64*18), S_A=new Int32Array(64*18), S_B=new Int32Array(64*18), S_C=new Int32Array(64*18), S_D=new Int32Array(64*18), S_ORDER=new Int8Array(64*18), S_CNT=new Int8Array(64*20);
 export function solveOrdered(cube, { maxLength = 22, nodes = Infinity, first = false } = {}) {
   initTables();
   const flip0 = COORD.flip.get(cube);
@@ -418,20 +418,25 @@ export function solveOrdered(cube, { maxLength = 22, nodes = Infinity, first = f
     if (dist2(urtodf, urftodlf, frtobr, parity) > togo) return false;
     const next = NEXT2[last];
     const base=depth*18; const n=next.length;
+    const cb=depth*20;
+    for (let d=0; d<20; d++) S_CNT[cb+d]=0;
     for (let k = 0; k < n; k++) {
       const m = next[k];
       const nu=T.URtoDF[urtodf * 18 + m], nc=T.URFtoDLF[urftodlf * 18 + m], nf=T.FRtoBR[frtobr * 18 + m], np=PARITY_MOVE[parity][m];
       S_MOVE[base+k]=m; S_A[base+k]=nu; S_B[base+k]=nc; S_C[base+k]=nf; S_D[base+k]=np;
-      S_DIST[base+k]=dist2(nu,nc,nf,np);
+      const dd=dist2(nu,nc,nf,np);
+      S_DIST[base+k]=dd;
+      if (dd<togo) S_CNT[cb+(dd<20?dd:19)]++;
     }
-    for (let d=0; d<togo; d++) {
-      for (let k=0;k<n;k++) {
-        if (S_DIST[base+k]!==d) continue;
-        const m=S_MOVE[base+k];
-        path[depth]=m;
-        if (phase2(depth+1, togo-1, S_A[base+k], S_B[base+k], S_C[base+k], S_D[base+k], (m/3)|0)) return true;
-        if (stop) return false;
-      }
+    let pos=0;
+    for (let d=0; d<20; d++) { const c=S_CNT[cb+d]; S_CNT[cb+d]=pos; pos+=c; }
+    for (let k=0;k<n;k++) { const dd=S_DIST[base+k]; if (dd<togo) S_ORDER[base+S_CNT[cb+(dd<20?dd:19)]++]=k; }
+    for (let i=0;i<pos;i++) {
+      const k=S_ORDER[base+i];
+      const m=S_MOVE[base+k];
+      path[depth]=m;
+      if (phase2(depth+1, togo-1, S_A[base+k], S_B[base+k], S_C[base+k], S_D[base+k], (m/3)|0)) return true;
+      if (stop) return false;
     }
     return false;
   }
@@ -460,20 +465,25 @@ export function solveOrdered(cube, { maxLength = 22, nodes = Infinity, first = f
     if (dist1(flip, twist, slice) > togo) return;
     const next = NEXT1[last];
     const base=depth*18; const n=next.length;
+    const cb=depth*20;
+    for (let d=0; d<20; d++) S_CNT[cb+d]=0;
     for (let k = 0; k < n; k++) {
       const m = next[k];
       const nf=T.flip[flip * 18 + m], nt=T.twist[twist * 18 + m], ns=(T.FRtoBR[slice * 24 * 18 + m] / 24) | 0;
       S_MOVE[base+k]=m; S_A[base+k]=nf; S_B[base+k]=nt; S_C[base+k]=ns;
-      S_DIST[base+k]=dist1(nf,nt,ns);
+      const dd=dist1(nf,nt,ns);
+      S_DIST[base+k]=dd;
+      if (dd<togo) S_CNT[cb+(dd<20?dd:19)]++;
     }
-    for (let d=0; d<togo; d++) {
-      for (let k=0;k<n;k++) {
-        if (S_DIST[base+k]!==d) continue;
-        const m=S_MOVE[base+k];
-        path[depth]=m;
-        phase1(depth+1, togo-1, S_A[base+k], S_B[base+k], S_C[base+k], (m/3)|0);
-        if (stop) return;
-      }
+    let pos=0;
+    for (let d=0; d<20; d++) { const c=S_CNT[cb+d]; S_CNT[cb+d]=pos; pos+=c; }
+    for (let k=0;k<n;k++) { const dd=S_DIST[base+k]; if (dd<togo) S_ORDER[base+S_CNT[cb+(dd<20?dd:19)]++]=k; }
+    for (let i=0;i<pos;i++) {
+      const k=S_ORDER[base+i];
+      const m=S_MOVE[base+k];
+      path[depth]=m;
+      phase1(depth+1, togo-1, S_A[base+k], S_B[base+k], S_C[base+k], (m/3)|0);
+      if (stop) return;
     }
   }
   for (let d1 = 0; d1 < bestLen && !stop; d1++) phase1(0, d1, flip0, twist0, slice0, 6);
