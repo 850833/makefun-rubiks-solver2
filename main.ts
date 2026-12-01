@@ -24,8 +24,8 @@ const O = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 const NODES_PER_CUBE = 15000000;
 const ROUND1_NODES = 250000;
 const ROUND2_VIEWS = 16;
-const ORDERED_NODES = 2000000;
-const ORDERED_TOTAL_NODES = 50000000;
+const ORDERED_NODES = 1200000;
+const ORDERED_TOTAL_NODES = 35000000;
 const REP_VIEWS = [0, 1, 8, 9, 16, 17];
 let orderedSpent = 0;
 
